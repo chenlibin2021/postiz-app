@@ -1,0 +1,103 @@
+# 360Hub Social - local, free setup (4 containers instead of 9).
+# Usage: see README.zh.md in this folder.
+services:
+  postiz:
+    image: ghcr.io/chenlibin2021/360hub-social:latest
+    container_name: hub360-social
+    restart: unless-stopped
+    environment:
+      MAIN_URL: 'http://localhost:4007'
+      FRONTEND_URL: 'http://localhost:4007'
+      NEXT_PUBLIC_BACKEND_URL: 'http://localhost:4007/api'
+      BACKEND_INTERNAL_URL: 'http://localhost:3000'
+      JWT_SECRET: '${JWT_SECRET:?Please set JWT_SECRET in deploy/local/.env}'
+      DATABASE_URL: 'postgresql://postiz-user:${DB_PASSWORD:-postiz-password}@postgres:5432/postiz-db-local'
+      REDIS_URL: 'redis://redis:6379'
+      TEMPORAL_ADDRESS: 'temporal:7233'
+      IS_GENERAL: 'true'
+      DISABLE_REGISTRATION: '${DISABLE_REGISTRATION:-false}'
+      STORAGE_PROVIDER: 'local'
+      UPLOAD_DIRECTORY: '/uploads'
+      NEXT_PUBLIC_UPLOAD_DIRECTORY: '/uploads'
+      API_LIMIT: 30
+      NX_ADD_PLUGINS: false
+      # Social platform keys: add them to .env when you connect each channel
+      FACEBOOK_APP_ID: '${FACEBOOK_APP_ID:-}'
+      FACEBOOK_APP_SECRET: '${FACEBOOK_APP_SECRET:-}'
+      LINKEDIN_CLIENT_ID: '${LINKEDIN_CLIENT_ID:-}'
+      LINKEDIN_CLIENT_SECRET: '${LINKEDIN_CLIENT_SECRET:-}'
+      YOUTUBE_CLIENT_ID: '${YOUTUBE_CLIENT_ID:-}'
+      YOUTUBE_CLIENT_SECRET: '${YOUTUBE_CLIENT_SECRET:-}'
+      TIKTOK_CLIENT_ID: '${TIKTOK_CLIENT_ID:-}'
+      TIKTOK_CLIENT_SECRET: '${TIKTOK_CLIENT_SECRET:-}'
+      THREADS_APP_ID: '${THREADS_APP_ID:-}'
+      THREADS_APP_SECRET: '${THREADS_APP_SECRET:-}'
+      X_API_KEY: '${X_API_KEY:-}'
+      X_API_SECRET: '${X_API_SECRET:-}'
+      OPENAI_API_KEY: '${OPENAI_API_KEY:-}'
+    volumes:
+      - postiz-config:/config/
+      - postiz-uploads:/uploads/
+    ports:
+      - '4007:5000'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      temporal:
+        condition: service_started
+
+  # One Postgres for both the app and Temporal (saves memory locally)
+  postgres:
+    image: postgres:17-alpine
+    container_name: hub360-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postiz-user
+      POSTGRES_PASSWORD: '${DB_PASSWORD:-postiz-password}'
+      POSTGRES_DB: postiz-db-local
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: pg_isready -U postiz-user -d postiz-db-local
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  redis:
+    image: redis:7.2
+    container_name: hub360-redis
+    restart: unless-stopped
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: redis-cli ping
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # Temporal with SQL visibility (no Elasticsearch)
+  temporal:
+    image: temporalio/auto-setup:1.28.1
+    container_name: hub360-temporal
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      - DB=postgres12
+      - DB_PORT=5432
+      - POSTGRES_USER=postiz-user
+      - POSTGRES_PWD=${DB_PASSWORD:-postiz-password}
+      - POSTGRES_SEEDS=postgres
+      - DYNAMIC_CONFIG_FILE_PATH=config/dynamicconfig/development-sql.yaml
+      - TEMPORAL_NAMESPACE=default
+    volumes:
+      - ../../dynamicconfig:/etc/temporal/config/dynamicconfig
+
+volumes:
+  postgres-data:
+  redis-data:
+  postiz-config:
+  postiz-uploads:
